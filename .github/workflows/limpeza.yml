@@ -1,0 +1,59 @@
+name: Limpeza do Bluesky
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # 03:17 em America/Sao_Paulo (UTC-3)
+  workflow_dispatch:
+    inputs:
+      demonstracao:
+        description: 'Usar dados fictícios, sem credenciais (desmarque para simular sua conta)'
+        type: boolean
+        default: true
+      retencao_dias:
+        description: 'Simular retenção em dias (vazio = configuração permanente)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bluesky-cleaner
+  cancel-in-progress: false
+
+jobs:
+  limpeza:
+    if: github.event_name == 'workflow_dispatch' || vars.LIMPEZA_ATIVA == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - name: Verificar testes antes de conectar
+        run: python -m unittest discover -s tests -v
+      - name: Simular ou executar limpeza diária
+        if: github.event_name == 'schedule' || !inputs.demonstracao
+        env:
+          BLUESKY_HANDLE: ${{ secrets.BLUESKY_HANDLE }}
+          BLUESKY_APP_PASSWORD: ${{ secrets.BLUESKY_APP_PASSWORD }}
+          BLUESKY_SERVICE: ${{ vars.BLUESKY_SERVICE }}
+          RETENCAO_DIAS: ${{ inputs.retencao_dias || vars.RETENCAO_DIAS || '30' }}
+          EXCLUIR_POSTS: ${{ vars.EXCLUIR_POSTS || 'true' }}
+          EXCLUIR_RESPOSTAS: ${{ vars.EXCLUIR_RESPOSTAS || 'false' }}
+          EXCLUIR_REPOSTS: ${{ vars.EXCLUIR_REPOSTS || 'false' }}
+          LIMITE_EXCLUSOES: ${{ vars.LIMITE_EXCLUSOES || '100' }}
+          LIMPEZA_ATIVA: ${{ vars.LIMPEZA_ATIVA || 'false' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            python cleaner.py --execute
+          else
+            python cleaner.py
+          fi
+      - name: Demonstrar com dados fictícios (sem conectar ao Bluesky)
+        if: github.event_name == 'workflow_dispatch' && inputs.demonstracao
+        run: python demo.py
